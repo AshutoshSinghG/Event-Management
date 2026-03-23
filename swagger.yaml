@@ -1,0 +1,456 @@
+openapi: 3.0.3
+info:
+  title: Event Booking System API
+  description: |
+    RESTful API for a Mini Event Management System where users can browse events,
+    book tickets, and record attendance.
+  version: 1.0.0
+  contact:
+    name: API Support
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+
+tags:
+  - name: Events
+    description: Operations related to events
+  - name: Bookings
+    description: Operations related to ticket bookings
+  - name: Users
+    description: Operations related to users
+
+paths:
+  /events:
+    get:
+      tags:
+        - Events
+      summary: List all upcoming events
+      description: Returns a list of all events whose date is in the future, ordered by date ascending.
+      operationId: listEvents
+      responses:
+        '200':
+          description: Successfully retrieved events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  count:
+                    type: integer
+                    example: 2
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Events
+      summary: Create a new event
+      description: Creates a new event with the given title, description, date, and capacity.
+      operationId: createEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventRequest'
+      responses:
+        '201':
+          description: Event created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Event created successfully
+                  data:
+                    $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /events/{id}/attendance:
+    post:
+      tags:
+        - Events
+      summary: Record attendance for an event
+      description: |
+        Takes a booking code as input, validates it against the event, records the
+        user's attendance entry time, and returns how many tickets the user booked.
+      operationId: recordAttendance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Event ID
+          schema:
+            type: integer
+            example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - booking_code
+              properties:
+                booking_code:
+                  type: string
+                  format: uuid
+                  example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: Attendance recorded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: Attendance recorded successfully
+                      user_name:
+                        type: string
+                        example: Alice Johnson
+                      event_id:
+                        type: integer
+                        example: 1
+                      tickets_booked:
+                        type: integer
+                        example: 1
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          description: Invalid booking code for this event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: Invalid booking code for this event
+        '409':
+          description: Attendance already recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: Attendance already recorded for this booking
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /bookings:
+    post:
+      tags:
+        - Bookings
+      summary: Book a ticket for a user
+      description: |
+        Creates a booking for the given user and event. Uses a MySQL transaction
+        with row-level locking (SELECT ... FOR UPDATE) to prevent race conditions.
+        Returns a unique booking code (UUID) upon success.
+      operationId: createBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Booking confirmed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Booking confirmed! Save your booking code."
+                  data:
+                    $ref: '#/components/schemas/BookingResponse'
+        '400':
+          description: Validation error or no tickets available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                validation:
+                  summary: Validation error
+                  value:
+                    success: false
+                    message: Validation failed
+                    errors:
+                      - field: user_id
+                        message: User ID is required
+                no_tickets:
+                  summary: No tickets available
+                  value:
+                    success: false
+                    message: No tickets available for this event
+        '404':
+          description: User or Event not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: Event not found
+        '409':
+          description: User already booked this event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: User has already booked this event
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{id}/bookings:
+    get:
+      tags:
+        - Users
+      summary: Get all bookings for a user
+      description: Retrieves all bookings made by the specified user, including event details.
+      operationId: getUserBookings
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: User ID
+          schema:
+            type: integer
+            example: 1
+      responses:
+        '200':
+          description: Successfully retrieved user bookings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                            example: 1
+                          name:
+                            type: string
+                            example: Alice Johnson
+                      bookings:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/UserBooking'
+        '400':
+          description: Invalid user ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: Invalid user ID
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: User not found
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  schemas:
+    Event:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        title:
+          type: string
+          example: "Tech Conference 2025"
+        description:
+          type: string
+          example: "Annual technology conference covering AI and cloud"
+        date:
+          type: string
+          format: date-time
+          example: "2025-12-15T09:00:00.000Z"
+        total_capacity:
+          type: integer
+          example: 200
+        remaining_tickets:
+          type: integer
+          example: 198
+        created_at:
+          type: string
+          format: date-time
+
+    CreateEventRequest:
+      type: object
+      required:
+        - title
+        - date
+        - total_capacity
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          example: "Tech Conference 2025"
+        description:
+          type: string
+          example: "Annual technology conference covering AI and cloud"
+        date:
+          type: string
+          format: date-time
+          example: "2025-12-15T09:00:00"
+        total_capacity:
+          type: integer
+          minimum: 1
+          example: 200
+
+    CreateBookingRequest:
+      type: object
+      required:
+        - user_id
+        - event_id
+      properties:
+        user_id:
+          type: integer
+          minimum: 1
+          example: 1
+        event_id:
+          type: integer
+          minimum: 1
+          example: 1
+
+    BookingResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        user_id:
+          type: integer
+          example: 1
+        event_id:
+          type: integer
+          example: 1
+        booking_code:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        event_title:
+          type: string
+          example: "Tech Conference 2025"
+
+    UserBooking:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        booking_code:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        booking_date:
+          type: string
+          format: date-time
+        event_id:
+          type: integer
+          example: 1
+        event_title:
+          type: string
+          example: "Tech Conference 2025"
+        event_date:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: "Something went wrong"
+
+    ValidationErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: "Validation failed"
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: "title"
+              message:
+                type: string
+                example: "Title is required"
+
+  responses:
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationErrorResponse'
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Internal Server Error
